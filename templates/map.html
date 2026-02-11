@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>Police Patrol Dashboard</title>
+
+<link rel="stylesheet"
+  href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<style>
+  body { margin: 0; font-family: Arial; }
+
+  #controls {
+    padding: 10px;
+    background: #f4f4f4;
+    display: flex;
+    gap: 10px;
+  }
+
+  #map { width: 100%; height: calc(100vh - 60px); }
+
+  select, button {
+    padding: 6px;
+  }
+
+  .beat-label {
+    font-size: 11px;
+    font-weight: bold;
+    background: rgba(255,255,255,0.85);
+    padding: 2px 6px;
+    border-radius: 4px;
+  }
+
+  .legend {
+    background: white;
+    padding: 8px;
+    line-height: 18px;
+    border-radius: 6px;
+  }
+</style>
+</head>
+
+<body>
+
+<!-- ---------------- FILTER CONTROLS ---------------- -->
+<div id="controls">
+  <select id="station">
+    <option>All</option>
+    <option>Darakshan</option>
+    <option>Sahil</option>
+  </select>
+
+  <select id="time">
+    <option>All</option>
+    <option>Morning</option>
+    <option>Afternoon</option>
+    <option>Evening</option>
+    <option>Night</option>
+  </select>
+
+  <select id="day">
+    <option>All</option>
+    <option>Weekday</option>
+    <option>Weekend</option>
+  </select>
+
+  <select id="tier">
+    <option>All</option>
+    <option>Tier-1</option>
+    <option>Tier-2</option>
+    <option>Tier-3</option>
+  </select>
+
+  <button onclick="loadData()">Show Map</button>
+</div>
+
+<div id="map"></div>
+
+<script>
+const map = L.map('map').setView([24.8607, 67.0011], 13);
+
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19
+}).addTo(map);
+
+let beatLayer = null;
+const hotspotLayer = L.layerGroup().addTo(map);
+
+// ---------------- TIER COLORS ----------------
+function tierColor(tier) {
+  if (tier === "Tier-1") return "#e31a1c";
+  if (tier === "Tier-2") return "#ff7f00";
+  if (tier === "Tier-3") return "#33a02c";
+  return "#999999";
+}
+
+// ---------------- LOAD DATA FROM FLASK ----------------
+async function loadData() {
+
+  const station = document.getElementById("station").value;
+  const time = document.getElementById("time").value;
+  const day = document.getElementById("day").value;
+  const tier = document.getElementById("tier").value;
+
+  const response = await fetch(
+    `/get_data?station=${station}&time=${time}&day=${day}&tier=${tier}`
+  );
+
+  const data = await response.json();
+
+  drawBeats(data.geojson);
+  drawHotspots(data.hotspots);
+}
+
+// ---------------- DRAW BEATS ----------------
+function drawBeats(geojson) {
+
+  if (beatLayer) {
+    map.removeLayer(beatLayer);
+  }
+
+  beatLayer = L.geoJSON(geojson, {
+    style: feature => {
+      const c = feature.properties.color || "#1f78b4";
+      return {
+        color: c,
+        fillColor: c,
+        weight: 3,
+        fillOpacity: 0.35
+      };
+    },
+    onEachFeature: (feature, layer) => {
+      const props = feature.properties;
+      layer.bindPopup(
+        `<b>${props.beat_name}</b><br>
+         Patrol: ${props.patrol_type}`
+      );
+      layer.bindTooltip(props.beat_name, {
+        permanent: true,
+        direction: "center",
+        className: "beat-label"
+      });
+    }
+  }).addTo(map);
+}
+
+// ---------------- DRAW HOTSPOTS ----------------
+function drawHotspots(points) {
+
+  hotspotLayer.clearLayers();
+
+  points.forEach(p => {
+    L.circleMarker([p.lat, p.lng], {
+      radius: 6 + p.count * 2,
+      color: "#000",
+      fillColor: tierColor(p.tier),
+      fillOpacity: 0.75,
+      weight: 1.5
+    })
+    .bindPopup(
+      `<b>${p.place}</b><br>
+       Incidents: ${p.count}<br>
+       ${p.tier}`
+    )
+    .addTo(hotspotLayer);
+  });
+}
+
+// ---------------- LEGEND ----------------
+const legend = L.control({position: 'bottomright'});
+
+legend.onAdd = function () {
+  const div = L.DomUtil.create('div', 'legend');
+  div.innerHTML += "<b>Hotspot Tiers</b><br>";
+  div.innerHTML += '<i style="background:#e31a1c;width:12px;height:12px;display:inline-block;"></i> Tier-1<br>';
+  div.innerHTML += '<i style="background:#ff7f00;width:12px;height:12px;display:inline-block;"></i> Tier-2<br>';
+  div.innerHTML += '<i style="background:#33a02c;width:12px;height:12px;display:inline-block;"></i> Tier-3<br>';
+  return div;
+};
+
+legend.addTo(map);
+
+// Auto-load on start
+loadData();
+
+</script>
+</body>
+</html>
